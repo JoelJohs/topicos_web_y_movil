@@ -1,54 +1,55 @@
-# Análisis de Arquitectura - Proyecto E
+# Análisis de arquitectura: Proyecto E
 
-## Comentarios Generales del Proyecto
-El proyecto presenta una arquitectura monolítica sin separación de capas:
-- Mezcla de consultas SQL, HTML y lógica de negocio en los mismos archivos (index1.php, kardex1.php, pagar1.php).
-- Antipatrón de integración en pagar.php con un switch de 30 casos para bancos.
-- Vulnerabilidades de seguridad graves como eval() en api.php e inyección SQL en login1.php.
-- Código duplicado masivo (2,000 funciones idénticas en funciones.php y 50 tablas vacías en la BD).
+**Alumno:** Hernández Saucedo Joel Josafat (`20121000`)
 
-## Misión 1 - El portal no es un patrón
+## Diagnóstico general
 
-| Problema | Capa | Patrón que corresponde | Por qué ese y no el vecino más fácil de confundir | Cuándo NO aplicaría |
+El proyecto concentra vista, SQL y reglas de negocio en los mismos archivos PHP (`index1.php`, `kardex1.php`, `pagar1.php`):
+- `pagar.php` resuelve 30 pasarelas bancarias con un `switch` monolítico.
+- `api.php` ejecuta `eval()` y lectura directa de archivos; `login1.php` concatena entrada HTTP en SQL.
+- `funciones.php` acumula código repetido masivo y la base de datos mantiene decenas de tablas sin uso.
+
+---
+
+## Misión 1: El portal no es un patrón
+
+| Problema | Capa | Patrón | Por qué este y no el vecino | Cuándo no aplicaría |
 | :--- | :--- | :--- | :--- | :--- |
-| switch con 30 integraciones bancarias (pagar.php) | Integración | Strategy / Adapter | Strategy permite intercambiar el proveedor de pago en tiempo de ejecución. No es Facade porque Facade simplifica un subsistema existente, no intercambia algoritmos equivalentes. | Si solo existe un método de pago fijo y nunca habrá variaciones. |
-| Consultas SQL directas en las vistas (kardex.php, index1.php) | Datos | Repository | Repository representa una colección en memoria aislando el dominio del SQL. No es Active Record porque Active Record junta la entidad con las consultas SQL. | En aplicaciones CRUD muy simples sin lógica de negocio. |
-| Envío de correo síncrono al pagar (pagar1.php) | Aplicación / Dominio | Observer | Observer notifica el evento PagoRealizado de forma desacoplada. No es Chain of Responsibility porque este último pasa la petición en serie para ser procesada en cadena. | Cuando el envío de correo sea obligatorio e indispensable para mantener la transacción síncrona. |
-| Verificación manual de sesión en cada archivo (login1.php, index1.php) | Políticas Transversales | Intercepting Filter | Intercepting Filter procesa peticiones previas de forma transversal (sesión/logs). No es Front Controller porque Front Controller se encarga del enrutamiento central. | Cuando sea una validación exclusiva de un único endpoint muy específico. |
-| eval() y lectura directa de archivos en api.php | Integración | Command | Command encapsula peticiones en objetos con parámetros explícitos y seguros. No es Interpreter porque Interpreter evalúa gramáticas/código dinámico no controlado. | Cuando se requiera un motor de scripting dinámico real donde no se conozcan las instrucciones. |
-| Actualización directa de saldos sin transacciones (pagar1.php) | Aplicación / Dominio | Unit of Work | Unit of Work mantiene el seguimiento de cambios y coordina la escritura final atómicamente. No es Transaction Script porque este ejecuta sentencias SQL aisladas. | En operaciones de solo lectura donde no hay modificaciones a la base de datos. |
+| `switch` con 30 bancos en `pagar.php` | Integración / Aplicación | Strategy + Adapter | Strategy intercambia el medio de cobro; Adapter traduce la API ajena de cada banco. Facade simplifica un subsistema propio, no aísla protocolos externos. | Si el portal operara con un único banco fijo sin cambios previstos. |
+| SQL incrustado en `kardex.php` e `index1.php` | Datos | Repository | Separa las consultas del HTML y del dominio. Active Record acopla la entidad de negocio a la tabla SQL. | En scripts desechables o reportes CRUD triviales sin dominio. |
+| Correo síncrono dentro de `pagar1.php` | Aplicación | Observer | Publica `PagoAcreditado` para avisar sin bloquear el cobro. Chain of Responsibility encadena pasos en serie sobre la misma petición. | Si enviar el correo formara parte obligatoria de la transacción síncrona. |
+| Revisión manual de sesión en cada PHP | Políticas transversales | Intercepting Filter (middleware) | Aplica sesión y bitácora antes del controlador. Front Controller enruta; no sustituye la cadena de filtros. | Si la regla aplicara a un solo endpoint aislado. |
+| `eval()` y acceso crudo a archivos en `api.php` | Integración | Command | Encapsula acciones permitidas en objetos validados. Interpreter evalúa gramáticas abiertas, justo el riesgo a eliminar. | En un motor real de expresiones dinámicas controladas. |
+| Actualización de saldos sin transacción en `pagar1.php` | Datos / Dominio | Unit of Work | Agrupa cobro y alta en un solo commit atómico. Transaction Script ejecuta sentencias sueltas sin coordinar agregados. | En consultas de solo lectura (`GET`). |
 
-## Misión 2 - Una petición, varios patrones (Pagar la inscripción)
+---
 
-Flujo en orden de la petición POST:
+## Misión 2: Una petición, varios patrones (`POST /pagos`)
 
-1. Recepción HTTP (POST /pagar): Router central -> Front Controller (Punto de entrada único).
-2. Filtros previos: Middleware de sesión y auditoría -> Intercepting Filter (Valida sesión e inicia logs).
-3. Mapeo de entrada: Request DTO / Command -> DTO / Command (Encapsula y valida los datos de entrada).
-4. Coordinación del proceso: Servicio de aplicación -> Application Service (Orquesta la ejecución del caso de uso).
-5. Procesamiento de pago: Pasarela de pago -> Strategy / Adapter (Conecta con la API del banco seleccionado).
-6. Persistencia: Repositorio e historia de transacciones -> Repository y Unit of Work (Guarda cambios en BD de forma atómica).
-7. Notificación: Publicador de eventos -> Observer (Dispara el evento post-pago para enviar correo y registrar bitácora).
+1. **Enrutador (`Front Controller`):** Recibe `POST /pagos` y despacha al controlador sin archivos PHP sueltos.
+2. **Middleware (`Intercepting Filter`):** Valida sesión activa y registra entrada en bitácora.
+3. **Validación (`DTO / Command`):** Valida campos y llave de idempotencia antes de tocar el dominio.
+4. **Servicio (`Service Layer`):** Orquesta el registro del pago y el alta de materias.
+5. **Cobro (`Strategy` + `Adapter`):** Selecciona el medio elegido y traduce la respuesta del banco externo.
+6. **Persistencia (`Repository` + `Unit of Work`):** Guarda pago y alta dentro de la misma transacción.
+7. **Aviso (`Observer`):** Tras el commit, dispara el evento que encola correo y notificación a caja.
 
-## Misión 3 - Políticas transversales
+---
 
-### 1. ¿Cuándo corresponde Front Controller y por qué?
-Corresponde cuando la aplicación necesita centralizar todas las peticiones HTTP en un solo punto de entrada. Sirve para gestionar el enrutamiento, la inicialización del sistema y la captura global de errores, evitando duplicar código en múltiples archivos PHP.
+## Misión 3: Políticas transversales
 
-### 2. ¿Qué mecanismo ya ofrece Spring, Laravel o Express?
-- Spring: DispatcherServlet y HandlerInterceptor / Filters.
-- Laravel: public/index.php y la canalización de Middleware.
-- Express: El router de la app y la pila de funciones Middleware (app.use).
+### 1. Cuándo usar Front Controller
+Cuando varias rutas comparten enrutamiento, manejo global de errores y arranque del framework. Elimina los bloques repetidos en decenas de archivos PHP.
 
-### 3. Orden de la cadena y justificación de la autenticación
+### 2. Mecanismo nativo por framework
+- **Spring:** `DispatcherServlet` como frontal; `FilterChain` y `HandlerInterceptor` para la cadena.
+- **Laravel:** `public/index.php` con `Router` y grupos `Route::middleware(...)`.
+- **Express:** Instancia `app` / `express.Router` y pila `app.use(...)`.
 
-Orden propuesto:
-1. Bitácora (Logging)
-2. Autenticación
-3. Cupo de inscripciones (Regla de negocio)
-4. Caso de uso (Pago y persistencia)
+### 3. Orden de la cadena y error de autenticar al final
+Orden: `Bitácora -> Autenticación -> Validación de cupo -> Caso de uso (pago y alta)`.
 
-Justificación: Autenticar después del cobro es un error de diseño porque realizarías transacciones bancarias reales a usuarios no identificados o no autorizados. Si la autenticación falla al final, el dinero ya fue cobrado y el sistema queda inconsistente. Además, viola el principio de seguridad donde las políticas transversales deben proteger la ejecución del dominio desde el inicio.
+Autenticar después de cobrar deja cargos aplicados a usuarios sin identidad verificada: si la sesión falla al final, el banco ya descontó el monto y el sistema queda en estado inconsistente.
 
-### 4. ¿Qué NO debe hacer esa cadena?
-No debe contener reglas de negocio ni lógica del dominio (como calcular promedios o validar cupos académicos). La cadena solo debe encargarse de aspectos técnicos y de infraestructura (sesiones, logs, CORS, seguridad).
+### 4. Qué queda fuera de la cadena
+La cadena solo resuelve infraestructura (sesión, logs, CORS, rate limit). Cálculos académicos, montos y reglas de inscripción viven en el dominio, nunca en el middleware.
