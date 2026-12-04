@@ -1,3 +1,7 @@
-ejemplo_proyectos/ 
+ejemplo_proyectos/
 
 .serena/
+__pycache__/
+*.pyc
+CHECKLIST_ACTIVIDADES.md
+
