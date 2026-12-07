@@ -1,0 +1,20 @@
+# Python / Django
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+db.sqlite3
+*.log
+
+# Artefactos ML (se regeneran con entrenar_recomendador.py / entrenar_recomendador_llm.py)
+backend/tienda/ml/*.joblib
+backend/tienda/ml/modelo_recomendador_llm/
+
+# Flutter / Dart
+mobile/.dart_tool/
+mobile/build/
+mobile/.flutter-plugins*
+mobile/android/.gradle/
+mobile/android/local.properties
+*.iml
+.idea/
