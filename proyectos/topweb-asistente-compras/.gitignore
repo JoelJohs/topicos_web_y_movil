@@ -1,0 +1,21 @@
+# Entorno virtual
+venv/
+.venv/
+env/
+
+# Archivos de caché de Python
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Modelo entrenado (artefacto generado, se regenera con entrenar_asistente.py)
+modelo_asistente.joblib
+
+# Modelo transformer fine-tuneado (artefacto grande, se regenera con entrenar_transformer.py)
+modelo_transformer/
+
+# Archivos de la IDE / Sistema Operativo
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

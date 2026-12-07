@@ -1,0 +1,8 @@
+# Dependencias SOLO para el modelo transformer (mini-LLM).
+# El baseline TF-IDF funciona con requirements.txt y no necesita nada de esto.
+#
+# Instalación (torch CPU, mucho más ligero que la build con CUDA):
+#   uv pip install torch --index-url https://download.pytorch.org/whl/cpu
+#   uv pip install -r requirements_llm.txt
+torch>=2.4
+transformers>=4.45
